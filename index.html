@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbit, Sunset, Fireworks</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b0a1f;cursor:pointer}
+  #pixel{image-rendering:pixelated}
+  #base,#pixel{position:fixed;inset:0;width:100%;height:100%;transition:opacity 1.2s}
+  #pixel{opacity:0;pointer-events:none}
+  body.playing #pixel{opacity:1}
+  body.playing #base{opacity:0}
+  #hint{position:fixed;bottom:24px;width:100%;text-align:center;color:#ffd9b0;font:14px monospace}
+  #intro{image-rendering:pixelated;width:100%;height:100%;
+    filter:drop-shadow(6px 0 #3a2a68) drop-shadow(-6px 0 #3a2a68) drop-shadow(0 6px #3a2a68) drop-shadow(0 -6px #3a2a68)}
+</style>
+</head>
+<body>
+
+<!-- BASE LAYER: an original waddling-duck intro loop. Swap this canvas for
+     your own Dawn Orbit animation whenever you're ready to drop it in. -->
+<div id="base">
+  <canvas id="intro"></canvas>
+</div>
+
+<canvas id="pixel"></canvas>
+<div id="hint" role="button" tabindex="0">click anywhere</div>
+
+<script>
+// Intro loop: an original waddling duck, drawn on its own small canvas.
+// Replace this block with your own Dawn Orbit animation when it's ready.
+(() => {
+  const ic = document.getElementById('intro'), ig = ic.getContext('2d');
+  const S = 6;
+  let iw, ih, raf;
+  function resize(){
+    iw = ic.width = Math.ceil(innerWidth / S);
+    ih = ic.height = Math.ceil(innerHeight / S);
+  }
+  addEventListener('resize', resize); resize();
+  function px(x, y, w, h, c){ ig.fillStyle = c; ig.fillRect(Math.round(x), Math.round(y), w, h); }
+  function frame(now){
+    ig.clearRect(0, 0, iw, ih);
+    const t = now / 1000, phase = t*5;
+    const sway = Math.sin(phase), step = Math.sin(phase + Math.PI/2);
+    const cx = iw/2 + sway*3, cy = ih/2 - Math.abs(sway)*1.5;
+
+    // feet alternate to suggest a waddling step
+    px(cx-5, cy+13 + Math.max(0,-step)*2, 5, 2, '#e67e22');
+    px(cx+2, cy+13 + Math.max(0, step)*2, 5, 2, '#e67e22');
+
+    // body rocks side to side with the sway
+    const lean = sway*2;
+    px(cx-8+lean*0.3, cy-2, 16, 14, '#e9ecef');
+    px(cx-6+lean*0.3, cy-4, 12, 4, '#e9ecef');
+    px(cx-7+lean, cy-3, 3, 7, '#cfd4da');            // wing shading
+    px(cx-9+lean, cy+2, 4, 4, '#d8dce1');
+
+    // neck and head lead the waddle
+    const headX = cx+6+lean, headY = cy-12;
+    px(headX-2, headY+2, 5, 10, '#e9ecef');
+    px(headX-4, headY-4, 9, 8, '#f3f5f6');
+    px(headX+4, headY-1, 5, 3, '#ff9d42');             // bill
+    px(headX+4, headY+1, 4, 1, '#c9631a');
+    px(headX, headY-2, 1, 1, '#1c1c1c');                // eye
+
+    raf = requestAnimationFrame(frame);
+  }
+  raf = requestAnimationFrame(frame);
+  document.body.addEventListener('click', () => cancelAnimationFrame(raf), {once:true});
+})();
+
+const cv = document.getElementById('pixel');
+let g = cv.getContext('2d');
+const hint = document.getElementById('hint');
+const SCALE = 4;                // screen pixels per art pixel
+const SUNSET = 6;               // seconds of sunset before fireworks
+let W, H, start = null, last = 0, nextRocket = 0, rockets = [], sparks = [];
+let stars = [], city = [];
+
+// seeded random, so the skyline stays the same between frames and resizes
+function seeded(a){ return () => (a = (a*16807) % 2147483647) / 2147483647; }
+const mix = (a,b,t) => a.map((v,i) => Math.round(v + (b[i]-v)*t));
+const rgb = c => `rgb(${c})`;
+function rect(x, y, w, h, color){ g.fillStyle = color; g.fillRect(Math.round(x), Math.round(y), w, h); }
+
+function build(){
+  W = cv.width = Math.ceil(innerWidth / SCALE);
+  H = cv.height = Math.ceil(innerHeight / SCALE);
+  const r = seeded(7);
+  stars = Array.from({length: Math.round(W*H/220)}, (_, i) => ({
+    x: Math.floor(r()*W), y: Math.floor(r()*H*0.6), twinkle: i % 3 === 0,
+    phase: r()*6.28, speed: 2 + r()*3
+  }));
+  // three rows of buildings, far to near
+  city = [[0.22, [34,38,82], 0.30], [0.18, [27,27,62], 0.40], [0.11, [16,15,36], 0.18]].map(([tall, color, lit]) => {
+    const row = [];
+    for (let x = -4; x < W; ){
+      const w = 10 + Math.floor(r()*16), h = Math.floor(H*tall*(0.45 + r()*0.75));
+      const windows = [];
+      for (let wx = 2; wx < w-2; wx += 3)
+        for (let wy = 3; wy < h + H*0.1; wy += 4)
+          if (r() < lit) windows.push([wx, wy, r()]);
+      row.push({x, w, h, windows, roof: r(), neon: r()});
+      x += w + Math.floor(r()*3);
+    }
+    return {color, row};
+  });
+}
+addEventListener('resize', build); build();
+
+function sky(t, p){
+  const horizon = H*0.7;
+  const top = mix([70,40,105], [14,12,34], p), low = mix([255,135,75], [30,36,76], p);
+  const bands = 18;               // stepped bands give the pixel-art look
+  for (let i = 0; i < bands; i++)
+    rect(0, i*horizon/bands, W, Math.ceil(horizon/bands)+1, rgb(mix(top, low, (i/(bands-1))**1.6)));
+  rect(0, horizon, W, H-horizon, rgb(low));
+
+  const fade = Math.max(0, Math.min((p - 0.25)/0.6, 1));
+  for (const s of stars){
+    let a = 0.65;
+    if (s.twinkle) a = 0.5 + 0.5*Math.sin(t*s.speed + s.phase);
+    g.globalAlpha = fade * a;
+    rect(s.x, s.y, 1, 1, '#fff6dc');
+    if (s.twinkle && a > 0.85){   // twinkle sparkle
+      rect(s.x-1, s.y, 3, 1, '#fff6dc'); rect(s.x, s.y-1, 1, 3, '#fff6dc');
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+function disc(cx, cy, r, color, cut){
+  for (let y = -r; y <= r; y++)
+    for (let x = -r; x <= r; x++){
+      if (x*x + y*y > r*r) continue;
+      if (cut && (x+cut[0])**2 + (y+cut[1])**2 <= r*r) continue;
+      rect(cx+x, cy+y, 1, 1, color);
+    }
+}
+function sunAndMoon(p){
+  const r = Math.max(9, Math.round(Math.min(W,H)*0.09));
+  if (p < 1) disc(W*0.32, H*(0.38 + p*0.4), r, rgb(mix([255,230,130], [255,75,65], p)));
+  g.globalAlpha = Math.max(0, (p - 0.5)*2);
+  disc(W*0.78, H*0.16, Math.round(r*0.8), '#ffe7a0', [Math.round(r*0.4), Math.round(r*0.2)]);
+  g.globalAlpha = 1;
+}
+
+const CLOUD = [[8,0,10,2],[4,2,20,2],[0,4,32,3],[5,7,22,2]];
+function clouds(t, p){
+  g.globalAlpha = 0.75;
+  const color = rgb(mix([255,190,170], [62,68,120], p));
+  for (const [x0, y, speed] of [[0.05,0.10,5], [0.40,0.26,3], [0.68,0.14,4], [0.90,0.34,2.5]]){
+    const span = W + 40, x = (x0*span + t*speed) % span - 32;   // left to right
+    for (const [dx, dy, w, h] of CLOUD) rect(x+dx, H*y+dy, w, h, color);
+  }
+  g.globalAlpha = 1;
+}
+
+// Baguio-style ridges covered in pine trees
+const RIDGE = [
+  {base:0.52, amp:0.10, f:6, seed:1, day:[140,80,125], night:[40,56,104]},
+  {base:0.65, amp:0.08, f:9, seed:4, day:[75,55,95],   night:[22,46,66]}
+];
+const ridgeY = (m, x) => H*(m.base - m.amp*Math.sin(x/W*m.f + m.seed) - m.amp*0.4*Math.sin(x/W*m.f*2.7 + m.seed*3));
+function pine(x, y, h, color, light){
+  x = Math.round(x); y = Math.round(y);
+  rect(x, y-2, 1, 3, '#3b2430');
+  for (let i = 0; i < h; i++){
+    const half = Math.floor((i % 4 + i*0.6)/2);
+    rect(x-half, y-2-h+i, half*2+1, 1, color);
+    rect(x-half, y-2-h+i, 1, 1, light);
+  }
+}
+function mountains(p){
+  RIDGE.forEach((m, k) => {
+    const fill = mix(m.day, m.night, p);
+    for (let x = 0; x < W; x++){
+      const y = Math.round(ridgeY(m, x));
+      rect(x, y, 1, H-y, rgb(fill));
+      rect(x, y, 1, 1, rgb(mix(fill, [190,200,240], 0.25)));
+    }
+    const c = rgb(mix(fill, [8,30,34], 0.6)), light = rgb(mix(fill, [120,190,160], 0.3));
+    for (let x = 3; x < W; x += 7 + (x*5 % 6)) pine(x, ridgeY(m, x) + 4, 7 + (x % 5) + k*3, c, light);
+    for (let x = 6; x < W; x += 13 + (x % 7)) pine(x, ridgeY(m, x) + 20 + (x*3 % 9), 9 + (x % 4), c, light);
+  });
+  for (const [u, h] of [[0.02,0.34], [0.07,0.24], [0.95,0.30], [0.99,0.38]])   // tall pines at the sides
+    pine(W*u, H*0.82, Math.round(H*h), rgb(mix([52,60,72], [12,40,48], p)), rgb(mix([110,120,100], [46,96,92], p)));
+}
+// silhouette of a rider crossing the mountain tops
+function motorbike(t){
+  const crest = x => Math.min(ridgeY(RIDGE[0], x), ridgeY(RIDGE[1], x));
+  const x = t*22 - 30;
+  if (x > W + 30) return;                          // one ride only
+  g.save();
+  g.translate(Math.round(x), Math.round(crest(x)));
+  g.rotate(Math.atan2(crest(x+5) - crest(x-5), 10));
+  const shape = (dx, dy, c) => {
+    disc(-6+dx, -3+dy, 3, c); disc(7+dx, -3+dy, 3, c);          // wheels
+    for (const [a,b,w,h] of [[-6,-7,11,3], [3,-9,3,4], [5,-11,2,3], [-8,-8,4,2],
+         [-2,-9,4,3], [-2,-13,4,5], [0,-12,5,2], [-1,-17,5,4], [1,-7,3,4]]) rect(a+dx, b+dy, w, h, c);
+  };
+  shape(0, -1, '#ffdc96');                                       // moonlit rim
+  shape(0, 0, '#0a0814');
+  rect(7, -10, 2, 2, '#fff4b0');                                 // headlight
+  g.globalAlpha = 0.25;
+  for (let i = 0; i < 16; i++) rect(9+i, -10 - i/5, 1, 2 + i/3, '#fff4b0');
+  g.restore();
+}
+
+function buildings(t, p){
+  city.forEach(({color, row}, k) => {
+    const base = H*(0.86 + k*0.07);
+    for (const b of row){
+      const x = b.x, y = Math.round(base - b.h);
+      const body = rgb(mix(mix(color, [90,55,90], 0.5), color, p));
+      rect(x, y, b.w, H-y, body);
+      rect(x, y, b.w, 1, 'rgba(150,160,220,.25)');
+      if (b.roof < 0.2){ rect(x+3, y-5, 5, 4, body); rect(x+4, y-1, 1, 1, body); rect(x+6, y-1, 1, 1, body); }
+      else if (b.roof < 0.35){ rect(x+b.w/2, y-9, 1, 9, body); rect(x+b.w/2-3, y-9, 7, 1, body); rect(x+b.w/2-2, y-7, 5, 1, body); rect(x+b.w/2-1, y-5, 3, 1, body); }
+      if (b.neon < 0.14) rect(x+2, y+2, b.w-4, 2, b.neon < 0.07 ? '#ff5fa8' : '#4fe0e8');
+      for (const [wx, wy, v] of b.windows){
+        if (v > p*1.2 + 0.1) continue;           // lights come on as it gets dark
+        rect(x+wx, y+wy+2, 2, 2, v < 0.5 ? '#ffcf66' : v < 0.95 ? '#f6a94a' : '#8fe3ff');
+      }
+    }
+  });
+}
+
+// Sound is generated in the browser, so there are no audio files
+let audio, out;
+function initAudio(){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audio = new AC();
+  out = audio.createDynamicsCompressor();
+  out.connect(audio.destination);
+}
+function noise(delay, dur, vol, type, freq){
+  const n = Math.floor(audio.sampleRate * dur);
+  const buf = audio.createBuffer(1, n, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random()*2 - 1) * (1 - i/n)**3;
+  const src = audio.createBufferSource(), flt = audio.createBiquadFilter(), v = audio.createGain();
+  src.buffer = buf; flt.type = type; flt.frequency.value = freq; v.gain.value = vol;
+  src.connect(flt).connect(v).connect(out);
+  src.start(audio.currentTime + delay);
+}
+function boom(){
+  if (!audio) return;
+  noise(0, 1.4, 0.8, 'lowpass', 500 + Math.random()*500);
+  for (let i = 0; i < 14; i++) noise(0.2 + Math.random()*0.8, 0.04, 0.25, 'highpass', 2500);
+}
+function whistle(){
+  if (!audio) return;
+  const o = audio.createOscillator(), v = audio.createGain(), now = audio.currentTime;
+  o.frequency.setValueAtTime(500, now);
+  o.frequency.exponentialRampToValueAtTime(1500, now + 0.5);
+  v.gain.setValueAtTime(0.04, now);
+  v.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+  o.connect(v).connect(out);
+  o.start(now); o.stop(now + 0.5);
+}
+
+function launch(x, y){
+  whistle();
+  rockets.push({
+    x: x ?? W*(0.15 + Math.random()*0.7),
+    y: H*0.9,
+    target: y ?? H*(0.1 + Math.random()*0.28),
+    hue: Math.floor(Math.random()*360)
+  });
+}
+function burst(r){
+  boom();
+  for (let i = 0; i < 90; i++){
+    const a = Math.random()*Math.PI*2, s = 10 + Math.random()*32;
+    sparks.push({x:r.x, y:r.y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:1, hue:r.hue});
+  }
+}
+// rockets and sparks move first, and are drawn behind the city
+function fireworks(t, dt){
+  if (t > nextRocket){ launch(); nextRocket = t + 0.5 + Math.random()*0.8; }
+  rockets = rockets.filter(r => {
+    r.y -= 75*dt;
+    rect(r.x, r.y, 1, 3, '#ffe9c4'); rect(r.x, r.y+4, 1, 2, '#a9885c');
+    if (r.y > r.target) return true;
+    burst(r); return false;
+  });
+  sparks = sparks.filter(s => {
+    s.x += s.vx*dt; s.y += s.vy*dt;
+    s.vx *= 0.97; s.vy = s.vy*0.97 + 14*dt;
+    s.life -= dt*0.6;
+    if (s.life <= 0) return false;
+    const size = s.life > 0.6 ? 2 : 1;
+    rect(s.x, s.y, size, size, `hsl(${s.hue} 100% ${45 + s.life*35}%)`);
+    return true;
+  });
+}
+
+// Secret: click a lit building and a little duck pops up from the
+// lower-right corner for a moment, then ducks back down.
+const duckPeek = {active:false, t:0, duration:2.4};
+function hitBuilding(cx, cy){
+  for (let k = city.length-1; k >= 0; k--){
+    const base = H*(0.86 + k*0.07);
+    for (const b of city[k].row){
+      const y = Math.round(base - b.h);
+      if (cx >= b.x && cx <= b.x+b.w && cy >= y && cy <= H) return true;
+    }
+  }
+  return false;
+}
+function duck(dt){
+  if (!duckPeek.active) return;
+  duckPeek.t += dt;
+  if (duckPeek.t >= duckPeek.duration){ duckPeek.active = false; return; }
+  const edge = 0.35;                               // seconds to pop up / duck back
+  let rise = duckPeek.t < edge ? duckPeek.t/edge
+    : duckPeek.t > duckPeek.duration-edge ? (duckPeek.duration-duckPeek.t)/edge : 1;
+  rise = Math.max(0, Math.min(1, rise));
+  const wiggle = rise > 0.95 ? Math.sin(duckPeek.t*9)*1 : 0;
+  sprite(['...HHHH.....','..HHHHHH....','.HWHHHHHH...','.HHHHKWHH...','.HHHHKKHBBBB','.HHHCHHHBBBB',
+          '..HHHHHHEE..','...DHHHD....','..OOOOOOO...','..OPOOOPO...','..OOPOPOO...','..OOOPOOO...'],
+    W-15, Math.round(H + 1 - rise*14 + wiggle),
+    {H:'#ffe070', D:'#e8a838', W:'#ffffff', K:'#1b1033', C:'#ff7890', B:'#ff8c33', E:'#c8581c', O:'#4878d0', P:'#f4f0ff'});
+}
+
+// ---- New Year goat on a plane ----
+// Tiny pixel font, so the banner stays crisp
+const FONT = {
+  H:['101','101','111','101','101'], A:['010','101','111','101','101'],
+  P:['110','101','110','100','100'], Y:['101','101','010','010','010'],
+  N:['1001','1101','1011','1001','1001'], E:['111','100','110','100','111'],
+  W:['10001','10001','10101','10101','01010'], R:['110','101','110','101','101']
+};
+const MESSAGE = 'HAPPY NEW YEAR';
+const textWidth = [...MESSAGE].reduce((n, c) => n + (FONT[c] ? FONT[c][0].length + 1 : 3), -1);
+
+function goatPlane(t){
+  const k = W > 220 ? 3 : W > 130 ? 2 : 1;         // bigger letters on wider screens
+  const bannerW = textWidth*k + 8, bodyLen = 40;
+  const total = bannerW + 10 + bodyLen;
+  const x0 = (t*32) % (W + total + 30) - total;    // banner's left edge, moving right
+  const y0 = H*0.2 + Math.sin(t*1.3)*5;
+  const wave = x => Math.round(Math.sin(x*0.07 - t*5)*2);
+
+  // banner: drawn in vertical strips so it ripples like cloth
+  const bh = 5*k + 6;
+  for (let i = 0; i < bannerW; i++){
+    const y = y0 - bh/2 + wave(i);
+    rect(x0+i, y, 1, bh, '#c8283c');
+    rect(x0+i, y, 1, 1, '#ffd45a'); rect(x0+i, y+bh-1, 1, 1, '#ffd45a');
+  }
+  let cx = 4;
+  for (const ch of MESSAGE){
+    const glyph = FONT[ch];
+    if (!glyph){ cx += 3*k; continue; }
+    glyph.forEach((row, gy) => [...row].forEach((bit, gx) => {
+      if (bit === '1') rect(x0+cx+gx*k, y0 - bh/2 + 3 + gy*k + wave(cx+gx*k), k, k, '#fff4c2');
+    }));
+    cx += (glyph[0].length + 1)*k;
+  }
+
+  // tow rope from the banner to the plane's tail
+  const tail = x0 + bannerW + 10;
+  const y = Math.round(y0 + Math.sin(t*5));          // gentle engine bob
+  for (let i = x0 + bannerW; i < tail; i++) rect(i, y0 + wave(bannerW), 1, 1, '#ffd45a');
+
+  // the goat and plane are drawn off screen, then shrunk so they stay crisp
+  const main = g;
+  g = goatCtx;
+  g.clearRect(0, 0, 52, 40);
+  g.save(); g.translate(-tail, 22 - y);
+  // goat first, so the fuselage hides its lower half
+  const gx = tail + 20, gy = y - 7;
+  rect(gx, gy-2, 7, 8, '#d9d4c7');                                   // body
+  rect(gx+2, gy-9, 9, 8, '#f4f1e8');                                 // head
+  rect(gx+9, gy-6, 5, 5, '#f4f1e8'); rect(gx+13, gy-5, 1, 2, '#e79a9a');   // muzzle
+  rect(gx+1, gy-7, 2, 3, '#c9bfae');                                 // ear
+  rect(gx+4, gy-12, 2, 3, '#c8a15a'); rect(gx+2, gy-13, 3, 2, '#c8a15a');  // horns
+  rect(gx+8, gy-12, 2, 3, '#c8a15a'); rect(gx+6, gy-13, 3, 2, '#c8a15a');
+  rect(gx+7, gy-7, 2, 2, '#1a1a1a');                                 // eye
+  rect(gx+9, gy-1, 2, 3, '#c9bfae');                                 // beard
+  // scarf flapping behind
+  for (let i = 0; i < 9; i++) rect(gx-i, gy-1 + Math.round(Math.sin(i*0.8 - t*12)), 1, 2, '#ffd45a');
+  rect(gx, gy-1, 7, 2, '#ffd45a');
+
+  // plane
+  rect(tail, y-9, 5, 10, '#c8283c');                                 // tail fin
+  rect(tail, y-2, 12, 5, '#e8485a');
+  rect(tail+10, y-3, 34, 10, '#e8485a');                             // fuselage
+  rect(tail+12, y+7, 28, 2, '#a81f33');
+  rect(tail+10, y-3, 34, 1, '#ff8a94');
+  rect(tail+44, y-2, 4, 8, '#c9ced8');                               // nose
+  rect(tail+31, y-7, 1, 4, '#bfe8ff');                               // windshield
+  rect(tail+17, y+2, 18, 3, '#ffd45a'); rect(tail+19, y+5, 14, 1, '#d9a62e');  // wing
+  const spin = Math.floor(t*30) % 2;                                 // propeller
+  rect(tail+48, y+1, 2, 2, '#444a5a');
+  rect(tail+49, spin ? y-6 : y-2, 1, spin ? 16 : 8, '#e8ecf4');
+  rect(tail+24, y+9, 1, 3, '#8a90a0'); rect(tail+22, y+12, 5, 3, '#22242e');   // wheel
+  g.restore();
+  g = main;
+  g.imageSmoothingEnabled = false;
+  inkCtx.clearRect(0, 0, 52, 40);
+  inkCtx.globalCompositeOperation = 'source-over'; inkCtx.drawImage(goatCanvas, 0, 0);
+  inkCtx.globalCompositeOperation = 'source-in'; inkCtx.fillStyle = INK; inkCtx.fillRect(0, 0, 52, 40);
+  for (const [dx, dy] of [[-1,0],[1,0],[0,-1],[0,1]]) g.drawImage(inkCanvas, tail+dx, y-17+dy, 42, 32);
+  g.drawImage(goatCanvas, tail, y - 17, 42, 32);
+}
+const goatCanvas = Object.assign(document.createElement('canvas'), {width:52, height:40});
+const goatCtx = goatCanvas.getContext('2d');
+const inkCanvas = Object.assign(document.createElement('canvas'), {width:52, height:40});
+const inkCtx = inkCanvas.getContext('2d');
+
+// ---- Rooftop parties ----
+const SHIRTS = ['#ff5fa8','#4fe0e8','#ffd45a','#8be36a','#b98cff','#ff8a4c'];
+// Little party creatures: chunky heads, dark outlines, patterned outfits
+const HEADS = {
+  mushroom:['....RRRR....', '..RRWRRRRR..', '.RRRRRRRWRR.', 'RRWRRRRRRRRR', 'RRRRRRWRRRRR', '.DDDDDDDDDD.', '..SSSSSSSS..', '..SKWSSKWS..', '..SKKSSKKS..', '..CSSKKSSC..'],
+  ghost:['....HHHH....', '..HHHHHHHH..', '.HWHHHHHHHH.', '.HHHHHHHHHH.', 'HHKKHHHHKKHH', 'HHKKHHHHKKHH', 'HCCHHKKHHCCH', 'HHHHHKKHHHHH', 'DHHHHHHHHHHD', '.DDHHDDHHDD.'],
+  cactus:['.....YY.....', '....YYYY....', '...HHHHHH...', '..HWHHHHDH..', '..HHHHHHDH..', '..KKKHKKKH..', '..KKKKKKKH..', '..HHHHHHDH..', '..CHHKKHDC..', '..HHHHHHDH..'],
+  chick:['.....H......', '....HH......', '...HHHHHH...', '..HWHHHHHH..', '.HHHHHHHHHH.', '.HKWHHHHKWH.', '.HKKHYYHKKH.', '.HCHYYYYHCH.', '.HHHHDDHHHH.', '..DHHHHHHD..'],
+  bear:['.HH......HH.', 'HCCH....HCCH', 'HCHHHHHHHHCH', '.HHHHHHHHHH.', 'HHHHHHHHHHHH', 'HHKWHHHHKWHH', 'HHKKSSSSKKHH', 'HCHSSKKSSHCH', '.HHSSSSSSHH.', '..DDHHHHDD..'],
+  octopus:['....HHHH....', '..HHHHHHHH..', '.HWWHHHHHHH.', '.HWHHHHHHHH.', 'HHHHHHHHHHHH', 'HKKKHHHHKKKH', 'HWKKHHHHWKKH', 'HCHHHKKHHHCH', '.DHHHHHHHHD.', 'H.DH.HH.HD.H'],
+  alien:['YY........YY', 'YY........YY', '.K........K.', '..HHHHHHHH..', '.HHHHHHHHHH.', '.HHWWWWWWHH.', '.HHWWKKWWHH.', '.HHHWWWWHHH.', '.DHHKKKKHHD.', '..DDHHHHDD..']
+};
+// [head shape, main colour, shade, outfit, outfit pattern]
+const CRITTERS = [
+  ['mushroom','#e8434f','#a82848','#4fb8a8','#f6e7a8'], ['ghost','#cfe0ff','#8fa6e0','#e06890','#ffd45a'],
+  ['cactus','#58b848','#2f7c48','#f08838','#a83c48'],   ['chick','#ffd040','#e89830','#4878d0','#f4f0ff'],
+  ['bear','#c87848','#8c4c40','#38a078','#d8f078'],     ['octopus','#f068b0','#b03c8c','#6858c8','#60e0e0'],
+  ['alien','#80d860','#389860','#9848c0','#ff98d0'],    ['mushroom','#4888e0','#2c58a8','#e8a030','#fff0c0'],
+  ['chick','#ff88a0','#d05078','#387880','#98e8c8'],    ['bear','#8878a8','#584878','#d84848','#ffd45a'],
+  ['ghost','#b890f0','#7c58c0','#40a0c8','#f8f0a0'],    ['cactus','#38b0a0','#207078','#c84880','#ffc0d8'],
+  ['octopus','#f89040','#c05830','#3860a0','#a0d8ff'],  ['alien','#60d0e8','#3088b8','#e05038','#ffe070']
+];
+const INK = '#1b1033';
+// draw a sprite from text rows, with a one-pixel dark outline around it
+function sprite(rows, x, y, colors){
+  const cells = [];
+  rows.forEach((row, j) => [...row].forEach((c, i) => { if (c !== '.') cells.push([x+i, y+j, c]); }));
+  for (const [i, j] of cells){ rect(i-1, j, 3, 1, INK); rect(i, j-1, 1, 3, INK); }
+  for (const [i, j, c] of cells) rect(i, j, 1, 1, colors[c] || INK);
+}
+function critter(x, y, n, t){
+  const [shape, head, shade, outfit, trim] = CRITTERS[n % CRITTERS.length];
+  const colors = {H:head, D:shade, R:head, S:'#ffe0bc', C:'#ff7890', W:'#ffffff', K:INK, Y:'#ffe060', O:outfit, P:trim, A:head};
+  const up = Math.sin(t*7 + n) > 0;
+  const body = [['..OPOOOOPO..','..OOPOOPOO..','..OOOPPOOO..'], ['..OOOOOOOO..','..PPPPPPPP..','..OOOOOOOO..'],
+                ['..OOPOOPOO..','..OOPOOPOO..','..OOPOOPOO..']][n % 3];
+  sprite(body, x-1, y-6, colors);
+  sprite(['AA','AA'], x-1, y - (up ? 9 : 5), colors);                    // waving arms
+  sprite(['AA','AA'], x+9, y - (up ? 5 : 9), colors);
+  sprite(['DD..DD','DD..DD'], x+2, y-2, colors);                         // feet
+  sprite(HEADS[shape], x-1, y-16, colors);
+}
+function parties(t){
+  const k = city.length - 1, base = H*(0.86 + k*0.07);
+  let n = 0;
+  for (const b of city[k].row){
+    if (n >= CRITTERS.length) break;
+    if (b.w < 12 || b.x < 2 || b.x + b.w > W - 18) continue;
+    const roof = Math.round(base - b.h), count = b.w >= 23 ? 2 : 1;
+    for (let x = 1; x < b.w-1; x++)                                    // string lights
+      rect(b.x+x, roof - 21 + Math.round(Math.sin(Math.PI*x/b.w)*2), 1, 1,
+           x % 3 ? '#5c5890' : SHIRTS[(x + Math.floor(t*4)) % SHIRTS.length]);
+    rect(b.x+1, roof-21, 1, 21, '#8a86b8'); rect(b.x+b.w-2, roof-21, 1, 21, '#8a86b8');
+    for (let i = 0; i < count && n < CRITTERS.length; i++, n++){
+      const hop = Math.round(Math.max(0, Math.sin(t*7 + n*2.1))*2);
+      critter(Math.round(b.x + b.w/2 - count*6 + i*12 + 1), roof - hop, n, t);
+    }
+    for (let i = 0; i < 8; i++)                                        // confetti
+      rect(b.x + (i*7 + b.x) % b.w + Math.sin(t*3+i)*2, roof - 27 + ((t*9 + i*5) % 22), 1, 1, SHIRTS[i % SHIRTS.length]);
+  }
+}
+
+function frame(now){
+  const t = (now - start)/1000, dt = Math.min((now - last)/1000, 0.05);
+  last = now;
+  const p = Math.min(t/SUNSET, 1);
+  sky(t, p); sunAndMoon(p); clouds(t, p);
+  if (t > SUNSET) fireworks(t, dt);
+  mountains(p); motorbike(t);
+  buildings(t, p); parties(t);
+  if (t > SUNSET) goatPlane(t - SUNSET);
+  duck(dt);
+  requestAnimationFrame(frame);
+}
+
+function go(e){
+  if (start === null){
+    document.body.classList.add('playing');
+    hint.textContent = '';
+    initAudio();
+    start = last = performance.now();
+    requestAnimationFrame(frame);
+  } else if (e && e.clientX !== undefined){
+    const cx = e.clientX / SCALE, cy = e.clientY / SCALE;
+    if (hitBuilding(cx, cy)){ duckPeek.active = true; duckPeek.t = 0; }
+    else if ((performance.now() - start)/1000 > SUNSET) launch(cx, cy);
+  }
+}
+addEventListener('click', go);
+addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') go(); });
+</script>
+</body>
+</html>
